@@ -30,6 +30,8 @@ interface RootContainer {
   shadowRoot: ShadowRoot;
 }
 
+const AT_PROPERTY_RE = /@property\s+--[\w-]+\s*\{[^}]*\}/g;
+
 const initRootContainer = (): RootContainer => {
   if (rootContainer && shadowRoot) {
     return { rootContainer, shadowRoot };
@@ -40,8 +42,22 @@ const initRootContainer = (): RootContainer => {
 
   shadowRoot = rootContainer.attachShadow({ mode: "open" });
 
+  // HACK: Chrome does not register `@property` rules declared inside a shadow
+  // DOM stylesheet, so Tailwind v4's `--tw-translate-*` seeds are missing and
+  // `translate: var(--tw-translate-x) ...` collapses to `none`. Hoist those
+  // rules to document.head where they cascade into the shadow tree.
+  const propertyRules = styles.match(AT_PROPERTY_RE);
+  const shadowCss = propertyRules ? styles.replace(AT_PROPERTY_RE, "") : styles;
+
+  if (propertyRules) {
+    const documentStyles = document.createElement("style");
+    documentStyles.setAttribute("data-react-scan", "property-registrations");
+    documentStyles.textContent = propertyRules.join("\n");
+    document.head.appendChild(documentStyles);
+  }
+
   const cssStyles = document.createElement("style");
-  cssStyles.textContent = styles;
+  cssStyles.textContent = shadowCss;
 
   shadowRoot.appendChild(cssStyles);
 
